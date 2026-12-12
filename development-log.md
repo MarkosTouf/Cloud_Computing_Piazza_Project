@@ -34,3 +34,20 @@ main (root-commit) 0bda2de
 **Sources and assistance:**
 No great issues yet to create assistance. The assistance of the prior log is useful for present continuation.
 On packages required for requirements.txt got some complementary support from labs and AI.
+
+## 11 December 2026 — Milestone 2: Data model
+
+**Work completed:**
+Created model schemas in models.py, which is part of the data model.
+Made an early start on the FastAPI endpoints.
+
+**Key decision or problem:**
+1) How to link tables to each other, such as topics to posts and comments to posts. Since many topics can link to one post, or many comments to one post, the post_id would be a foreign key within the topics and comments tables respectively.
+2) Another problem was how to work with composite keys, such as the keys in the topics and reactions tables, where the topic–post combination and the user–post combination are the composite keys.
+3) Another was in the users table, where the username risked an error under the nullable=False constraint. It requires nullable=True, since otherwise the registration request JSON, which includes email and password, would fail to create a record in the users table, because the registration JSON does not include a username. Hence I added username as a potentially useful attribute, but as nullable, since it is not included in registration requests.
+
+**Related commits:**
+⟨commit hash after commit⟩
+
+**Sources and assistance:**
+Labs from weeks 3–4 were used, as well as suggestions from AI for thoughts on the use of constraints and links, and for debugging.
