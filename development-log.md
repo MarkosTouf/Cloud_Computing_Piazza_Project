@@ -47,7 +47,7 @@ Made an early start on the FastAPI endpoints.
 3) Another was in the users table, where the username risked an error under the nullable=False constraint. It requires nullable=True, since otherwise the registration request JSON, which includes email and password, would fail to create a record in the users table, because the registration JSON does not include a username. Hence I added username as a potentially useful attribute, but as nullable, since it is not included in registration requests.
 
 **Related commits:**
-⟨commit hash after commit⟩
+[main 755666f]
 
 **Sources and assistance:**
 Labs from weeks 3–4 were used, as well as suggestions from AI for thoughts on the use of constraints and links, and for debugging.
