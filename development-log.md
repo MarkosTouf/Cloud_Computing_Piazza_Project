@@ -93,8 +93,7 @@ For (1) To place post_id as foreign key in topics table, require first to update
 For ranking comparison required to create a tuple with the 3 criteria. The tuple allows to have hierarchy in criteria used for most active post. Since 2 of criteria look for highest value - reaction_counts and creation_time - and one for lowest - post id - a (-) is placed in front and then tuple of each post is compared with larger as more active.
 
 **Related commits:**
-72b9c7c, 
-9e61716
+72b9c7c, 9e61716, 5ee9d53
 
 **Sources and assistance:**
-Labs were significant source and AI was used to provide the info for resolving the no post_id issue, and the issue of having one activity criterion as negative.
+Labs were significant source and AI was used to provide the info for resolving the no post_id issue, and the issue of having one activity criterion as negative. For registration functionality the labs were referenced.

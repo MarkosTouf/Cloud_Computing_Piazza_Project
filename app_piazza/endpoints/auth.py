@@ -1,11 +1,11 @@
-
+# adapted from week 4 lab
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 import models
 from database import get_db
 import schemas
-from security import hash_password
+from security import hash_password, verify_password, create_access_token
 
 router = APIRouter()
 
@@ -35,12 +35,17 @@ def register(user: schemas.UserCreate, db: Session = Depends(get_db)):
     return db_user
 
 
-    
+@router.post("/login", response_model=schemas.TokenResponse, status_code = 200)
+def login(user_login: schemas.UserLogin, db: Session = Depends(get_db)):
 
+    user = db.query(models.User).filter(models.User.email == user_login.email).first()
 
+    if user is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    if not verify_password(user_login.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
 
+    token = create_access_token({"sub": user.email})
 
-
-
-@router.post("/login")
+    return {"access_token":token, "token_type":"bearer"}
