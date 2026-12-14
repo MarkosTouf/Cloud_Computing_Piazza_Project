@@ -1,5 +1,6 @@
 
-from fastapi import APIRouter, Depends, HTTPException, Session
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
 from database import get_db
 
 from datetime import datetime, timezone
@@ -21,7 +22,7 @@ def return_reaction_counts(db, post_id):
 
 # These endpoints will have prefix "posts":
 
-@router.get("/", status_code=200)          # "/posts/" # Should return all posts.
+@router.get("", status_code=200)          # "/posts" # Should return all posts.
 def get_posts(db: Session = Depends(get_db)):
     posts = db.query(models.Post).all() # connect to database and get the latest posts in Post model ( posts table )
 
@@ -77,8 +78,25 @@ def create_post(post_data: schemas.PostCreate, db: Session = Depends(get_db)): #
     )
 
     db.add(post)
+    db.flush()
+
+## here I update the topics table
+
+
+    for topic_name in post_data.topics:
+
+        topic = models.Topic(
+            post_id = post.post_id,
+            topic_name = topic_name
+            )
+        
+        db.add(topic)
+        db.flush()
+        
+
     db.commit()
     db.refresh(post)
+    db.refresh(topic)
 
     return(post)
 
@@ -127,9 +145,6 @@ def update_reaction(post_id:int, reaction_data: schemas.ReactionUpdate,  db: Ses
     reaction_counts = return_reaction_counts(db, post_id)
 
     return reaction_counts
-
-
-
 
 
 
