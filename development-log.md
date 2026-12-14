@@ -30,6 +30,7 @@ A problem faced was that venv folder would be uploaded on github. Therefore requ
 
 **Related commits:**
 main (root-commit) 0bda2de
+25a923c
 
 **Sources and assistance:**
 No great issues yet to create assistance. The assistance of the prior log is useful for present continuation.
@@ -48,6 +49,52 @@ Made an early start on the FastAPI endpoints.
 
 **Related commits:**
 [main 755666f]
+a9d21ea
 
 **Sources and assistance:**
 Labs from weeks 3–4 were used, as well as suggestions from AI for thoughts on the use of constraints and links, and for debugging.
+
+## 12 December 2026 — Milestone 2: APIs
+
+**Work completed:**
+API endpoints related to posts.py and health.py .
+
+**Key decision or problem:**
+Key problem was when and how to derive like/dislike count and status of a post.
+We need to have up to date values, the correct post_id, and accurate status for timezones.
+1) Above values of likes/dislikes/status of post are calculated at GET request time in order for them to be up to date at retrieval. At POST request initially default values are placed ( status live and reactions 0).
+2) Like and dislike counts are calculated on reactions table and not POST table. 
+3) Value used for filtering on post_id is retrieved by the GET request endpoint path.
+4) When comparing times to derive live vs expired status we need time comparisons in UTC. Expiry time is taken by the client POST request, saved in server db, and shown in timezone=UTC. Current time is calculated in the server at GET request time and also shown for timezone UTC to have accurate comparisons.
+
+**Related commits:**
+3d0e25f
+96470ab
+7620316
+
+**Sources and assistance:**
+For status the assignment description was the most useful which showed the expiry time, and labs for post_id parameter.
+For likes and dislikes used analysis and some AI help to turn it into function and reduce code repetition.
+For timezone_UTC required some AI debugging to fix the naive vs aware UTC time comparisons.
+
+
+## 13 December 2026 — Milestone 2: APIs
+
+**Work completed:**
+Created the GET request of most active post per topic API endpoint. This included 2 key issues.
+Also did the api registration endpoint in auth.py.
+
+**Key decision or problem:**
+1) First required to show the posts by topic, hence to capture topic details of a post
+2) Second required to have a ranking comparison to measure post activity.
+
+For (1) To place post_id as foreign key in topics table, require first to update post table for post request details, and then run db.flush() to generate the post_id. Then only post_id can be added to topic table. And only after the same request updates the post table, generates post_id through flush, and uses in topic table, commit can be run.
+
+For ranking comparison required to create a tuple with the 3 criteria. The tuple allows to have hierarchy in criteria used for most active post. Since 2 of criteria look for highest value - reaction_counts and creation_time - and one for lowest - post id - a (-) is placed in front and then tuple of each post is compared with larger as more active.
+
+**Related commits:**
+72b9c7c, 
+9e61716
+
+**Sources and assistance:**
+Labs were significant source and AI was used to provide the info for resolving the no post_id issue, and the issue of having one activity criterion as negative.
