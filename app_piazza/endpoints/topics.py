@@ -1,21 +1,21 @@
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
+from sqlalchemy import true
 from database import get_db, SessionLocal, engine
 from datetime import datetime, timezone
 
-from posts import return_reaction_counts
+from db_queries import return_reaction_counts, db_query_topics_posts
 
 import models
+import schemas
 
 router = APIRouter()
 
 
 # these endpoints will have prefix "topics":
 
-def db_query_topics_posts(db, topic, current_time):
-    topics_posts = db.query(models.Topic, models.Post).join(models.Post, models.Topic.post_id==models.Post.post_id).filter(current_time < models.Post.expiry_timestamp, models.Topic.topic_name == topic).all()
-    return topics_posts
+
 
 def get_activity_score(reaction_counts):
     score = reaction_counts.get("like_count") + reaction_counts.get("dislike_count")
@@ -42,12 +42,12 @@ def get_most_active_post(topic_post_list):
     return most_active_post
 
 
-@router.get("/{topic}/most-active", status_code = 200) #"/topics/{topic}"
-def get_topic_active_post(topic: str, db: Session = Depends(get_db)):
+@router.get("/{topic}/most-active", response_model = list[schemas.PostCreate_Response], status_code = 200) #"/topics/{topic}"
+def get_topic_active_post(topic: schemas.Valid_Topics , db: Session = Depends(get_db)):
 
     current_time = datetime.now(timezone.utc).replace(tzinfo=None)
 
-    topics_posts = db_query_topics_posts(db, topic, current_time)
+    topics_posts = db_query_topics_posts(db, topic, current_time, "Live")
 
     topic_post_list = []
 
