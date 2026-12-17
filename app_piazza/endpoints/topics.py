@@ -1,16 +1,16 @@
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
-from sqlalchemy import true
-from database import get_db, SessionLocal, engine
+from database import get_db
 from datetime import datetime, timezone
+from security import get_current_user
 
 from db_queries import return_reaction_counts, db_query_topics_posts
 
 import models
 import schemas
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(get_current_user)]) # it validates for existing, invalid, expired token and authenticated user
 
 
 # these endpoints will have prefix "topics":
