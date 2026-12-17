@@ -1,8 +1,9 @@
 # Some functions which use database models and are used by multiple files
 
 from sqlalchemy.orm import Session
-from sqlalchemy import true
+from sqlalchemy import true, select
 from datetime import datetime, timezone
+from fastapi import HTTPException
 import models
 
 
@@ -30,5 +31,23 @@ def db_query_topics_posts(db, topic, current_time, status):
     elif topic is None:
         topic_condition = true()
 
+    select_statement = select(models.Topic.post_id).where(topic_condition)
+    post_ids = db.scalars(select_statement).all()
+
+    for post_id in post_ids:
+        db_query_post(db, post_id)
+
     topics_posts = db.query(models.Topic, models.Post).join(models.Post, models.Topic.post_id==models.Post.post_id).filter(time_condition, topic_condition ).all()
+
     return topics_posts
+
+def db_query_post(db, post_id):
+    post = db.query(models.Post).filter(models.Post.post_id == post_id).first() # brings the post with the post_id.
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found.")
+    post.status = "Live" if datetime.now(timezone.utc) < post.expiry_timestamp.replace(tzinfo=timezone.utc) else "Expired"  #change timezone as utc to compare
+    reaction_counts = return_reaction_counts(db, post.post_id)
+    post.like_count = reaction_counts.get("like_count")
+    post.dislike_count = reaction_counts.get("dislike_count")
+    db.commit()
+    return post
