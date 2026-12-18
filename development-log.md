@@ -97,3 +97,63 @@ For ranking comparison required to create a tuple with the 3 criteria. The tuple
 
 **Sources and assistance:**
 Labs were significant source and AI was used to provide the info for resolving the no post_id issue, and the issue of having one activity criterion as negative. For registration functionality the labs were referenced.
+
+## 14 December 2026 — Milestone 2: APIs
+
+**Work completed:**
+Added the logic and error handling for password authentication, JWT token creation and encoding, and the registration and login logic in auth.py and security.py.
+
+**Key decision or problem:**
+1) I added logic to raise a 401 error code when the email or password is incorrect at login. I also added a Pydantic schema field with a minimum password length of 12 as an enhancement. However, the problem was that at login, an incorrect password of the wrong length would raise a 422 instead. Hence, I removed the Pydantic limit from the login request schema, while keeping it in the registration schema.
+2) The second issue was that, while I was adding a username as an enhancement, the project instructions do not include a username in either registration or login. Therefore, to make sure it would not fail the requirement tests, I added a default value of None to the username attribute in the UserRegister class. At the same time, I made sure that username is nullable=True in the users table.
+
+**Related commits:**
+cbe013a, 5ee9d53, 482e90f
+
+**Sources and assistance:**
+Mostly the labs; Claude supported the exploration and debugging.
+
+## 15 December 2026 — Milestone 2: APIs
+
+**Work completed:**
+Created the Pydantic schemas and their validations: request schemas as inputs to the API functions, and response models in the decorators. Used the logged-in user from the token in the HTTP header to set author_id and user_id. Added URL filters for ?topic and ?status to the GET /posts endpoint. Created db_queries.py to hold the database functions shared by different Python files, in order to organise the structure, improve readability and resolve the import errors.
+
+**Key decision or problem:**
+1) Problem: how to get the details of the logged-in user in order to populate author_id (posts, comments) or user_id (reactions) without including it in the request body.
+Solution: I used the get_current_user function (created on 14 December) as a dependency in the endpoints. It takes the token from the HTTP Authorization header, decodes it, and identifies the user who holds the bearer token.
+
+2) Problem: how to compare the post expiry time reliably.
+Solution: I used the Pydantic AwareDatetime type in the schema class validation, to enforce a timezone-aware format for the expiry time in the request. The expiry time can then be compared reliably with the server time in UTC.
+
+3) Problem: how to add URL filter functionality for topic when displaying posts. The problem was what to do when the filter is empty, because (a) all posts need to be shown when the value is absent from the URL, and (b) the join of the posts table to the topics table would duplicate a post that maps to two topics.
+Solution: (a) I created a conditional expression that assigns true() when the topic is absent from the URL. (b) I placed the posts output in a set(), which removes the duplicates.
+
+4) Problem: circular imports between posts.py and topics.py caused by the shared database queries.
+Solution: I moved the shared database queries of the posts and topics files into a new, separate file, db_queries.py.
+
+**Related commits:**
+af44b4b, 5a937c4
+
+**Sources and assistance:**
+For get_current_user, and for hints in general, I referred to the labs. For support with the datetime formats, the circular imports and general debugging, I used Claude.
+
+## 16 December 2026 — Milestone 2: APIs
+
+**Work completed:**
+Created the db_query_post function, which updates dynamic fields such as the expiry status and the like/dislike counts. This allows these fields to be updated in the POST and PUT API endpoints as well. Added token authentication and user authentication on all posts and topics endpoints. Added additional error status codes, as per the project requirements.
+
+**Key decision or problem:**
+1) Problem: only the GET endpoints would update the expiry status and reaction counts in the posts table. However, the POST and PUT endpoints also depend on the expiry status when they apply business rules, such as no reaction on an expired post or no comment on an expired post, and the most-active post depends on up-to-date reaction counts. Although the POST and PUT endpoints do not show this information to the user, their business rules were applied incorrectly, because the expiry status and reaction details stored in the posts table were unreliable.
+Solution: I created the reusable db_query_post function, which updates the database before the post is used, and updates these fields for the relevant record in each POST request.
+
+2) Problem: the endpoints require authentication with a token that is not missing, invalid or expired, in a reliable and reusable way.
+Solution: I used the get_current_user function, which includes those checks, inside Depends() in FastAPI.
+
+3) Problem: adding the authentication dependency to each endpoint separately is unreliable and error-prone, and requires a lot of repeated code.
+Solution: I placed Depends() in the APIRouter as dependencies=[Depends(get_current_user)], so that every endpoint in the router is protected by default. Endpoints that also need the user details, such as create_post, still receive the user through the current_user parameter.
+
+**Related commits:**
+c2e3f39, 8c1f5b3, 3110bd8
+
+**Sources and assistance:**
+The labs were used for the Depends functionality of get_current_user. Google was used to check the dependency options. Claude was used for debugging db_query_post and for general validation.
