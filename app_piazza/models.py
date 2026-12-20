@@ -32,7 +32,7 @@ class User(Base):
     __tablename__ = "users"
     user_id = Column(Integer, primary_key =True, index =True)
     user_name = Column(String, nullable=True)
-    email = Column(String, unique=True, index=True, nullable=False)
+    email = Column(String, unique=True, index=True, nullable=False) # Checks that email should be unique, otherwise integrity error
     password_hash = Column(String, nullable=False)
 
 class Reaction(Base):
