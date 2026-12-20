@@ -8,7 +8,7 @@ from security import get_current_user
 from db_queries import return_reaction_counts, db_query_topics_posts, db_query_post
 import models
 import schemas
-
+from business_rules import post_is_expired, self_reaction
 
 router = APIRouter(dependencies=[Depends(get_current_user)]) # it validates for existing, invalid, expired token and authenticated user
 
@@ -18,7 +18,7 @@ router = APIRouter(dependencies=[Depends(get_current_user)]) # it validates for 
 @router.get("", response_model = list[schemas.PostCreate_Response], status_code=200)  # "/posts" # Should return all posts.
 def get_posts(topic: schemas.Valid_Topics|None=None, status: schemas.Valid_Status|None=None, db: Session = Depends(get_db)):
 
-    current_time = datetime.now(timezone.utc).replace(tzinfo=None)
+    current_time = datetime.now(timezone.utc)
 
     topics_posts = db_query_topics_posts(db, topic, current_time, status) # may have duplicates if topic None
 
@@ -28,21 +28,14 @@ def get_posts(topic: schemas.Valid_Topics|None=None, status: schemas.Valid_Statu
     
     # posts = db.query(models.Post).models.Post.all() # connect to database and get the latest posts in Post model ( posts table ) # previous logic without topic-status parameters
 
-    for post in distinct_posts:         
-        post.status = "Live" if datetime.now(timezone.utc) < post.expiry_timestamp.replace(tzinfo=timezone.utc) else "Expired" #change timezone as utc to compare
-        reaction_counts = return_reaction_counts(db, post.post_id)
-        post.like_count = reaction_counts.get("like_count")
-        post.dislike_count = reaction_counts.get("dislike_count")
-
-    db.commit()
-
     return(distinct_posts)
 
 
 @router.get("/{post_id}", response_model =schemas.PostCreate_Response)   # "/posts/{post_id}" # Should return specific post.
 def get_post_id( post_id: int, db: Session = Depends(get_db)):
 
-    post = db_query_post(db,post_id)  
+    current_time = datetime.now(timezone.utc)
+    post = db_query_post(db,post_id,current_time)  
 
     return(post)
 
@@ -56,7 +49,9 @@ def create_post(post_data: schemas.PostCreate, db: Session = Depends(get_db),
     current_time = datetime.now(timezone.utc)
     post_request_expiry_time = post_data.expires_at.astimezone(timezone.utc)
 
-    if current_time >= post_request_expiry_time:
+    post_expiry = post_is_expired(current_time, post_request_expiry_time)
+
+    if post_expiry:
         raise HTTPException(status_code=422, detail="Cannot create post with past expiry time.")
 
     post = models.Post(
@@ -96,15 +91,15 @@ def create_post(post_data: schemas.PostCreate, db: Session = Depends(get_db),
 def create_comment(post_id:int, comment_data: schemas.CommentCreate, db: Session = Depends(get_db)
                    , current_user: models.User = Depends(get_current_user)):
 
-    post = db_query_post(db, post_id)
+    current_time = datetime.now(timezone.utc)
+
+    post = db_query_post(db, post_id, current_time)
 
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found.")
 
     if post.status != "Live": # Cannot comment on expired post.
         raise HTTPException(status_code=409, detail="Post is expired.")
-
-    current_time = datetime.now(timezone.utc)
 
     comment = models.Comment(
         post_id = post_id, # take from decorator - endpoint
@@ -126,15 +121,16 @@ def create_comment(post_id:int, comment_data: schemas.CommentCreate, db: Session
 def update_reaction(post_id:int, reaction_data: schemas.ReactionCreate,  db: Session = Depends(get_db),
                     current_user: models.User = Depends(get_current_user)):
 
-    post = db_query_post(db, post_id)
+    current_time = datetime.now(timezone.utc)
+    post = db_query_post(db, post_id, current_time)
 
     if post is None:
         raise HTTPException(status_code=404, detail="Post not found.")
 
     if post.status != "Live": # Cannot react on expired post.
         raise HTTPException(status_code=409, detail="Post is expired.")
-
-    if current_user.user_id == post.author_id:
+    
+    if self_reaction:
         raise HTTPException(status_code=403, detail="User cannot react on own post.")
 
     reaction = models.Reaction(

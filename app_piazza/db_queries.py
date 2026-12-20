@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import true, select
 from datetime import datetime, timezone
 from fastapi import HTTPException
+from business_rules import status_at
 import models
 
 
@@ -15,13 +16,25 @@ def return_reaction_counts(db, post_id):
 
     return(reaction_counts)
 
+def db_query_post(db, post_id, current_time):
+    post = db.query(models.Post).filter(models.Post.post_id == post_id).first() # brings the post with the post_id.
+    if post is None:
+        raise HTTPException(status_code=404, detail="Post not found.")
+    post_expiry_time = post.expiry_timestamp.replace(tzinfo=timezone.utc) #change timezone as utc to compare
+    post.status = status_at(current_time, post_expiry_time)  
+    reaction_counts = return_reaction_counts(db, post.post_id)
+    post.like_count = reaction_counts.get("like_count")
+    post.dislike_count = reaction_counts.get("dislike_count")
+    db.commit()
+    return post
+
 def db_query_topics_posts(db, topic, current_time, status):
     
      # to be used on the url status filters to show post per status, but all with no status
     if   status == "Live":
-        time_condition = current_time < models.Post.expiry_timestamp
+        time_condition = current_time.replace(tzinfo=None) < models.Post.expiry_timestamp # .replace(tzinfo=None) because we compare to a  sqlalchemy table column in filter clause
     elif status == "Expired":
-        time_condition = current_time >= models.Post.expiry_timestamp 
+        time_condition = current_time.replace(tzinfo=None) >= models.Post.expiry_timestamp 
     elif status is None:
         time_condition = true()
 
@@ -35,19 +48,9 @@ def db_query_topics_posts(db, topic, current_time, status):
     post_ids = db.scalars(select_statement).all()
 
     for post_id in post_ids:
-        db_query_post(db, post_id)
+        db_query_post(db, post_id, current_time)
 
     topics_posts = db.query(models.Topic, models.Post).join(models.Post, models.Topic.post_id==models.Post.post_id).filter(time_condition, topic_condition ).all()
 
     return topics_posts
 
-def db_query_post(db, post_id):
-    post = db.query(models.Post).filter(models.Post.post_id == post_id).first() # brings the post with the post_id.
-    if post is None:
-        raise HTTPException(status_code=404, detail="Post not found.")
-    post.status = "Live" if datetime.now(timezone.utc) < post.expiry_timestamp.replace(tzinfo=timezone.utc) else "Expired"  #change timezone as utc to compare
-    reaction_counts = return_reaction_counts(db, post.post_id)
-    post.like_count = reaction_counts.get("like_count")
-    post.dislike_count = reaction_counts.get("dislike_count")
-    db.commit()
-    return post

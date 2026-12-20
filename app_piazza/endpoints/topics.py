@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from datetime import datetime, timezone
 from security import get_current_user
+from business_rules import more_active_post
 
 from db_queries import return_reaction_counts, db_query_topics_posts
 
@@ -14,8 +15,6 @@ router = APIRouter(dependencies=[Depends(get_current_user)]) # it validates for 
 
 
 # these endpoints will have prefix "topics":
-
-
 
 def get_activity_score(reaction_counts):
     score = reaction_counts.get("like_count") + reaction_counts.get("dislike_count")
@@ -30,13 +29,14 @@ def get_most_active_post(topic_post_list):
 
         activity_score = topic_post.get("activity_score")
         creation_timestamp = topic_post.get("creation_timestamp")
-        post_id = topic_post.get("post_id")
+        this_post_id = topic_post.get("post_id")
+        this_post = topic_post.get("post")
 
-        overall_score_this_post = (activity_score, creation_timestamp, -post_id)
-
+        overall_score_this_post = (activity_score, creation_timestamp, -this_post_id)  
+        
         if overall_score_this_post > overall_score_most_active_post:
-
-            most_active_post = [topic_post.get("post")]
+            # less_active_post = most_active_post
+            most_active_post = [this_post]
             overall_score_most_active_post = overall_score_this_post 
 
     return most_active_post
@@ -45,7 +45,7 @@ def get_most_active_post(topic_post_list):
 @router.get("/{topic}/most-active", response_model = list[schemas.PostCreate_Response], status_code = 200) #"/topics/{topic}"
 def get_topic_active_post(topic: schemas.Valid_Topics , db: Session = Depends(get_db)):
 
-    current_time = datetime.now(timezone.utc).replace(tzinfo=None)
+    current_time = datetime.now(timezone.utc)
 
     topics_posts = db_query_topics_posts(db, topic, current_time, "Live")
 
