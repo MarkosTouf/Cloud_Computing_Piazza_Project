@@ -6,13 +6,10 @@ os.environ["JWT_SECRET"] = "test-only-secret-not-for-piazza_testing-123456789"
 
 import pytest
 from fastapi.testclient import TestClient
-
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-
-from app_piazza.database import get_db
-
-from app_piazza.application import create_app
+from database import get_db
+from application import create_app
 
 # Create test engine to test database
 
