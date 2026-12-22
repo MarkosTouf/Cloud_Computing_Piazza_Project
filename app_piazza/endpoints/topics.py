@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from security import get_current_user
 from business_rules import get_activity_score, get_most_active_post
 
-from db_queries import return_reaction_counts, db_query_topics_posts
+from db_queries import return_reaction_counts, db_query_posts_with_topics
 
 import models
 import schemas
@@ -20,17 +20,17 @@ def get_topic_active_post(topic: schemas.Valid_Topics , db: Session = Depends(ge
 
     current_time = datetime.now(timezone.utc)
 
-    topics_posts = db_query_topics_posts(db, topic, current_time, "Live")
+    topics_posts = db_query_posts_with_topics(db, topic, current_time, "Live")
 
     topic_post_list = []
 
-    for topic_record, post in topics_posts:
+    for post in topics_posts:
 
-        reaction_counts = return_reaction_counts(db, topic_record.post_id)
+        reaction_counts = return_reaction_counts(db, post.post_id)
 
         activity_score = get_activity_score(reaction_counts)
 
-        criteria_item = {"topic_name":topic_record.topic_name, "post_id":topic_record.post_id, "activity_score":activity_score, "creation_timestamp":post.creation_timestamp, "post":post }
+        criteria_item = {"topic_name":topic, "post_id":post.post_id, "activity_score":activity_score, "creation_timestamp":post.creation_timestamp, "post":post }
 
         topic_post_list.append(criteria_item)
 

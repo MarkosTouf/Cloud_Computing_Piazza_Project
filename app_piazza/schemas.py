@@ -52,6 +52,19 @@ class PostCreate_Response(BaseModel):
     dislike_count: int
     model_config = ConfigDict(from_attributes=True)
 
+class PostRead_Response(BaseModel):
+    post_id: int #generated at db.flush()
+    author_id: int
+    title: str
+    content: str
+    creation_timestamp: datetime # this is UTC from our functions and in our database
+    expiry_timestamp: datetime  # this is UTC from our functions and in our database   
+    status: Valid_Status
+    like_count: int
+    dislike_count: int
+    topics:list[str]
+    model_config = ConfigDict(from_attributes=True)
+
 
 # POST comment
 class CommentCreate(BaseModel):

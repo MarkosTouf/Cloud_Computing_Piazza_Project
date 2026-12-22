@@ -5,7 +5,7 @@ from database import get_db
 
 from datetime import datetime, timezone
 from security import get_current_user 
-from db_queries import return_reaction_counts, db_query_topics_posts, db_query_post
+from db_queries import return_reaction_counts, db_query_posts_with_topics, db_query_post
 import models
 import schemas
 from business_rules import post_is_expired, self_reaction
@@ -15,29 +15,29 @@ router = APIRouter(dependencies=[Depends(get_current_user)]) # it validates for 
 
 # These endpoints will have prefix "posts":
 
-@router.get("", response_model = list[schemas.PostCreate_Response], status_code=200)  # "/posts" # Should return all posts.
+@router.get("", response_model = list[schemas.PostRead_Response], status_code=200)  # "/posts" # Should return all posts.
 def get_posts(topic: schemas.Valid_Topics|None=None, status: schemas.Valid_Status|None=None, db: Session = Depends(get_db)):
 
     current_time = datetime.now(timezone.utc)
 
-    topics_posts = db_query_topics_posts(db, topic, current_time, status) # may have duplicates if topic None
+    topics_posts = db_query_posts_with_topics(db, topic, current_time, status,None)
 
-    distinct_posts = set()
-    for topic_record, post in topics_posts:
-        distinct_posts.add(post)
-    
     # posts = db.query(models.Post).models.Post.all() # connect to database and get the latest posts in Post model ( posts table ) # previous logic without topic-status parameters
 
-    return(distinct_posts)
+    return(topics_posts)
 
 
-@router.get("/{post_id}", response_model =schemas.PostCreate_Response)   # "/posts/{post_id}" # Should return specific post.
+@router.get("/{post_id}", response_model=schemas.PostRead_Response)   # "/posts/{post_id}" # Should return specific post.
 def get_post_id( post_id: int, db: Session = Depends(get_db)):
 
     current_time = datetime.now(timezone.utc)
-    post = db_query_post(db,post_id,current_time)  
+    topic_post = db_query_posts_with_topics(db, None, current_time, None, post_id)
 
-    return(post)
+    if len(topic_post)==0:
+        raise HTTPException(status_code=404, detail="Post not found.")
+    
+    topic_post_to_return = topic_post[0]
+    return(topic_post_to_return)
 
 # POST a post
 
