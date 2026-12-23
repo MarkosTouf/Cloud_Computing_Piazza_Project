@@ -52,25 +52,12 @@ class PostCreate_Response(BaseModel):
     dislike_count: int
     model_config = ConfigDict(from_attributes=True)
 
-class PostRead_Response(BaseModel):
-    post_id: int #generated at db.flush()
-    author_id: int
-    title: str
-    content: str
-    creation_timestamp: datetime # this is UTC from our functions and in our database
-    expiry_timestamp: datetime  # this is UTC from our functions and in our database   
-    status: Valid_Status
-    like_count: int
-    dislike_count: int
-    topics:list[str]
-    model_config = ConfigDict(from_attributes=True)
-
-
 # POST comment
 class CommentCreate(BaseModel):
     body:Valid_Non_Whitespace_String_Type
 
 class CommentCreate_Response(BaseModel):
+    comment_id: int
     post_id: int
     author_id: int
     content: str
@@ -86,10 +73,23 @@ class ReactionCreate_Response(BaseModel):
     like_count: int
     dislike_count: int
 
+class PostRead_Response(BaseModel):
+    post_id: int #generated at db.flush()
+    author_id: int
+    title: str
+    content: str
+    creation_timestamp: datetime # this is UTC from our functions and in our database
+    expiry_timestamp: datetime  # this is UTC from our functions and in our database   
+    status: Valid_Status
+    like_count: int
+    dislike_count: int
+    topics:list[Valid_Topics]
+    comments:list[CommentCreate_Response]
+    model_config = ConfigDict(from_attributes=True)
+
 # GET HEALTH
 class HealthGet_Response(BaseModel):
     status: str
-
 
 # Topic Schema
 class Topic_Schema(BaseModel):
