@@ -130,7 +130,7 @@ def update_reaction(post_id:int, reaction_data: schemas.ReactionCreate,  db: Ses
     if post.status != "Live": # Cannot react on expired post.
         raise HTTPException(status_code=409, detail="Post is expired.")
     
-    if self_reaction:
+    if self_reaction(current_user.user_id, post.author_id):
         raise HTTPException(status_code=403, detail="User cannot react on own post.")
 
     reaction = models.Reaction(
