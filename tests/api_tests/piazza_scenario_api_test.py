@@ -7,24 +7,28 @@ import jwt
 from security import SECRET_KEY, ALGORITHM
 from datetime import datetime, timezone, timedelta
 import pytest
+from test_time import test_clock_initialisation
 
 #Scenario API tests
-
 
 users_dictionary ={"Olga":{"user_name": "Olga", "email": "olga@example.com", "password": "secretolga123"},
                    "Nick":{"user_name": "Nick", "email": "nick@example.com", "password": "secretnick456"},
                    "Mary":{"user_name": "Mary", "email": "mary@example.com", "password": "secretmary789"},
                    "Nestor":{"user_name": "Nestor", "email": "nestor@example.com", "password": "secretnestor012"}}
 
-olga_expiry_timestamp = datetime.now(timezone.utc) + timedelta(minutes=10)
-olga_past_expiry_timestamp = datetime.now(timezone.utc) - timedelta(minutes=10)
-nick_expiry_timestamp = datetime.now(timezone.utc) + timedelta(minutes=15)
-mary_expiry_timestamp = datetime.now(timezone.utc) + timedelta(minutes=20)
+olga_expiry_timestamp = test_clock_initialisation + timedelta(minutes=10)
+olga_past_expiry_timestamp = test_clock_initialisation - timedelta(minutes=10)
+nick_expiry_timestamp = test_clock_initialisation + timedelta(minutes=15)
+mary_expiry_timestamp = test_clock_initialisation + timedelta(minutes=20)
+
+nestor_health_post_expiry = test_clock_initialisation + timedelta(minutes=5) # 1st Jan 10am 5minutes ( 5 minutes after the initiation of pytest fixture clock)
+
 
 Post_data = {"Olga valid tech post":{"author": "Olga", "title": "Olga tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{olga_expiry_timestamp}"},\
             "Olga past expiry attempt":{"author": "Olga", "title": "Olga tech post other", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{olga_past_expiry_timestamp}"},\
             "Nick valid tech post":{"author": "Nick", "title": "Nick tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{nick_expiry_timestamp}"},\
-            "Mary valid tech post":{"author": "Mary", "title": "Mary tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{mary_expiry_timestamp}"} }
+            "Mary valid tech post":{"author": "Mary", "title": "Mary tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{mary_expiry_timestamp}"},
+            "Nestor valid health post":{"author": "Nestor", "title": "Nestor health post", "body": "This is my health post." , "topics":["Health"], "expires_at": f"{nestor_health_post_expiry}"} }
 
 
 
@@ -93,14 +97,14 @@ def user_react(client, access_tokens, users_posted, users_react):
             assert users_reactions.json()["dislike_count"]== users_react[usr_react][usr]["dislike_count"]
 
 
-def setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_react):    
+def setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions):    
 
     (users_reg_status_codes, users_reg_reposnse_bodies) = register_users(client,users_register_login) # registration
     (logins_users, access_tokens, payloads_users) = login_users(client,users_register_login) #logins
 
     users_posted = user_post(client, access_tokens, posts_to_send) # User posts - Nick, Mary posts
 
-    users_reactions = user_react(client, access_tokens, users_posted, users_react) # User reactions
+    users_reacted = user_react(client, access_tokens, users_posted, users_reactions) # User reactions
 
     return access_tokens, users_posted
 
@@ -208,18 +212,6 @@ def test_tech_post_expiry_timestamp(client:TestClient, user: Literal['Olga'] | L
 # create_past_expiry_post = client.post("/posts",  headers={"Authorization": f"Bearer {access_token}"}, json=Post_data.get("Olga past expiry attempt"))
 # assert create_past_expiry_post.status_code == 422 # Olga attempted to create post past its expiry detail in request.
 # assert create_past_expiry_post.json()["detail"] == "Cannot create post with past expiry time."
-
-
-# def test_TC05_Nick_tech_post_expiry_timestamp(client:TestClient):
-
-#     nick_valid_tech_post = client.post("/posts", json=Post_data.get("Nick valid tech post"))
-#     assert nick_valid_tech_post.status_code == 201 
-
-# def test_TC06_Mary_tech_post_expiry_timestamp(client:TestClient):
-
-#     mary_valid_tech_post = client.post("/posts", json=Post_data.get("Mary valid tech post"))
-#     assert mary_valid_tech_post.status_code == 201
-
 
 # Test TC07 - Tech browsing returns three posts with no initial reactions or comments
 
@@ -401,8 +393,8 @@ def test_TC13_Browsing_returns_reaction_counts_and_comments(client:TestClient):
     Olga_reactions = {"Mary": {"value":"like", "like_count":2, "dislike_count":0}}
     Nestor_reactions = {"Nick": {"value":"like", "like_count":1, "dislike_count":0}, "Mary": {"value":"dislike", "like_count":2, "dislike_count":1}}
     
-    users_react = {"Nick":Nick_reactions, "Olga":Olga_reactions, "Nestor":Nestor_reactions}  
-    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_react)
+    users_reactions = {"Nick":Nick_reactions, "Olga":Olga_reactions, "Nestor":Nestor_reactions}  
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
 
 ##################
     users_comment = {"Nick":{"Mary":["Hey Mary nice its Nick!1", "Hey Mary nice its Nick!2"]},"Olga":{"Mary":["Hey Mary nice its Olga!1", "Hey Mary nice its Olga!2"]}}
@@ -435,16 +427,78 @@ def test_TC13_Browsing_returns_reaction_counts_and_comments(client:TestClient):
 
     assert mary_post_comments_set == user_comments_set # Check that comments are same.
 
-
-
 # TC14	Nestor creates a Health post
+def test_TC14_Nestor_creates_health_post(client:TestClient):
+
+#####################
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Nestor":"Nestor valid health post"}
+    users_reactions = {}  
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+#####################
+    
+    assert users_posted["Nestor"].status_code == 201
+    assert users_posted["Nestor"].json()["author_id"]==4
+    assert users_posted["Nestor"].json()["title"]=="Nestor health post"
+    assert users_posted["Nestor"].json()["content"]=="This is my health post."
+
 
 # TC15	Health browsing returns the appropriate Health post
 
+def test_TC15_Olga_browsing_for_health_posts(client:TestClient):
+    
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post", "Nestor":"Nestor valid health post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+    ##########
+    user_browsing = "Olga"
+    Olga_read_post = client.get("/posts?topic=Health", headers={"Authorization": f"Bearer {access_tokens[user_browsing]}"}) # Olga browses health posts.
+    ##########
+    assert Olga_read_post.status_code == 200 #successful request
+    assert len(Olga_read_post.json()) == 1 # reads one post (which is the health post of Nestor)
+    assert Olga_read_post.json()[0]["author_id"] == 4 # Nestor id because he registered 4th
+    assert Olga_read_post.json()[0]["topics"] == ["Health"]
+    assert Olga_read_post.json()[0]["title"] == "Nestor health post"
+    assert Olga_read_post.json()[0]["content"] == "This is my health post."
+
 # TC16	Mary comments on Nestor’s live Health post
+def test_TC16_Mary_comments_on_Nestor_health_post(client:TestClient):
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post", "Nestor":"Nestor valid health post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+
+    Nestor_health_post_id = users_posted["Nestor"].json()["post_id"]
+
+    user_commenting = "Mary"
+    Mary_comment = "Hi Nestor, nice health post."
+
+    Mary_commented = client.post(f"/posts/{Nestor_health_post_id}/comments", headers={"Authorization": f"Bearer {access_tokens[user_commenting]}"}, json = {"body":Mary_comment})
+
+    assert Mary_commented.status_code == 201
+    assert Mary_commented.json()["post_id"] == Nestor_health_post_id
+    assert Mary_commented.json()["content"] == Mary_comment
 
 # TC17	Mary’s attempted reaction after its expiry is rejected
+def test_TC17_Mary_attempted_post_expiry_reaction_rejected(client:TestClient, clock):
 
+## --- Setup at Test Clock Initialisation time --- ##
+
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post", "Nestor":"Nestor valid health post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+    Nestor_health_post_id = users_posted["Nestor"].json()["post_id"]
+
+    clock["now"] = test_clock_initialisation + timedelta(minutes=7)
+
+    user_reacting = "Mary"
+
+    Mary_reaction_attempt = client.put(f"/posts/{Nestor_health_post_id}/reaction", headers={"Authorization": f"Bearer {access_tokens[user_reacting]}"}, json={"value":"like"})
+
+    assert Mary_reaction_attempt.status_code == 409 # Rejected Reaction
+    assert Mary_reaction_attempt.json()["detail"] == "Post is expired."
 
 
 

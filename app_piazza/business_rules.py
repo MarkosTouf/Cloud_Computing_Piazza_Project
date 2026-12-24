@@ -1,4 +1,8 @@
-from datetime import datetime
+from datetime import datetime, timezone
+
+def get_current_time():
+    current_time = datetime.now(timezone.utc)
+    return current_time
 
 def post_is_expired(current_time: datetime, post_request_expiry_time:datetime) -> bool:
     return current_time >= post_request_expiry_time

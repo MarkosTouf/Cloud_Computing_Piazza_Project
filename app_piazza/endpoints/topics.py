@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from database import get_db
 from datetime import datetime, timezone
 from security import get_current_user
-from business_rules import get_activity_score, get_most_active_post
+from business_rules import get_current_time, get_activity_score, get_most_active_post
 
 from db_queries import return_reaction_counts, db_query_posts_with_topics
 
@@ -16,9 +16,7 @@ router = APIRouter(dependencies=[Depends(get_current_user)]) # it validates for 
 # these endpoints will have prefix "topics":
 
 @router.get("/{topic}/most-active", response_model = list[schemas.PostCreate_Response], status_code = 200) #"/topics/{topic}"
-def get_topic_active_post(topic: schemas.Valid_Topics , db: Session = Depends(get_db)):
-
-    current_time = datetime.now(timezone.utc)
+def get_topic_active_post(topic: schemas.Valid_Topics , db: Session = Depends(get_db), current_time: datetime=Depends(get_current_time)):
 
     topics_posts = db_query_posts_with_topics(db, topic, current_time, "Live")
 
