@@ -1,5 +1,7 @@
 
 
+from typing import Literal
+
 from fastapi.testclient import TestClient
 import jwt
 from security import SECRET_KEY, ALGORITHM
@@ -19,10 +21,10 @@ olga_past_expiry_timestamp = datetime.now(timezone.utc) - timedelta(minutes=10)
 nick_expiry_timestamp = datetime.now(timezone.utc) + timedelta(minutes=15)
 mary_expiry_timestamp = datetime.now(timezone.utc) + timedelta(minutes=20)
 
-Post_data = {"Olga valid tech post":{"title": "Olga tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{olga_expiry_timestamp}"},\
-            "Olga past expiry attempt":{"title": "Olga tech post other", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{olga_past_expiry_timestamp}"},\
-            "Nick valid tech post":{"title": "Nick tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{nick_expiry_timestamp}"},\
-            "Mary valid tech post":{"title": "Mary tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{mary_expiry_timestamp}"} }
+Post_data = {"Olga valid tech post":{"author": "Olga", "title": "Olga tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{olga_expiry_timestamp}"},\
+            "Olga past expiry attempt":{"author": "Olga", "title": "Olga tech post other", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{olga_past_expiry_timestamp}"},\
+            "Nick valid tech post":{"author": "Nick", "title": "Nick tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{nick_expiry_timestamp}"},\
+            "Mary valid tech post":{"author": "Mary", "title": "Mary tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{mary_expiry_timestamp}"} }
 
 
 
@@ -62,6 +64,66 @@ def login_users(client, users):
     return (logins_users, access_tokens, payloads_users)
 
 
+def user_post(client, access_tokens, posts_to_send):
+
+    created_posts={}
+
+    for user in posts_to_send:
+
+        created_valid_post = client.post("/posts", headers={"Authorization": f"Bearer {access_tokens[user]}"} , json=Post_data[posts_to_send[user]])
+        
+        print(created_valid_post.json()) # For exploring output during Test debugging.
+
+        created_posts[user] = created_valid_post
+
+    return created_posts
+
+
+def user_react(client, access_tokens, users_posted, users_react):
+
+    for usr_react in users_react:
+        for usr in users_react[usr_react]:
+
+            usr_post_id = users_posted[usr].json()["post_id"]
+
+            users_reactions = client.put(f"/posts/{usr_post_id}/reaction", headers={"Authorization": f"Bearer {access_tokens[usr_react]}"}, json={"value":users_react[usr_react][usr]["value"]})
+            
+            assert users_reactions.status_code == 200
+            assert users_reactions.json()["like_count"]== users_react[usr_react][usr]["like_count"]
+            assert users_reactions.json()["dislike_count"]== users_react[usr_react][usr]["dislike_count"]
+
+
+def setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_react):    
+
+    (users_reg_status_codes, users_reg_reposnse_bodies) = register_users(client,users_register_login) # registration
+    (logins_users, access_tokens, payloads_users) = login_users(client,users_register_login) #logins
+
+    users_posted = user_post(client, access_tokens, posts_to_send) # User posts - Nick, Mary posts
+
+    users_reactions = user_react(client, access_tokens, users_posted, users_react) # User reactions
+
+    return access_tokens, users_posted
+
+def user_comment(client, access_tokens, users_posted, users_comment):
+
+    for usr in users_comment:
+
+        post_comments = users_comment[usr]
+
+        for post_usr in post_comments:
+
+            post_id = users_posted[post_usr].json()["post_id"]
+
+            for comment in post_comments[post_usr]:
+
+                comment_response = client.post(f"/posts/{post_id}/comments", headers={"Authorization": f"Bearer {access_tokens[usr]}"}, json={"body":comment})
+
+                assert comment_response.status_code == 201
+                assert comment_response.json()["content"] == comment
+
+
+
+############ Tests ################
 
 # TC01	Olga, Nick, Mary and Nestor register successfully
 
@@ -123,7 +185,8 @@ def test_TC03_Olga_missing_token(client: TestClient):
                         ids=["TC04", "TC05", "TC06"]
                         )
 
-def test_tech_post_expiry_timestamp(client:TestClient, user, post_to_send, exp_status_code,exp_post_attributes,exp_author_id,exp_title,exp_content,exp_timestamp_expiry):
+# Tests TC04, TC05, TC06 - Create Tech Posts with Expiry Timestamp - 
+def test_tech_post_expiry_timestamp(client:TestClient, user: Literal['Olga'] | Literal['Nick'] | Literal['Mary'], post_to_send: Literal['Olga valid tech post'] | Literal['Nick valid tech post'] | Literal['Mary valid tech post'], exp_status_code: Literal[201],exp_post_attributes: set[str],exp_author_id: Literal[1],exp_title: Literal['Olga tech post'] | Literal['Nick tech post'] | Literal['Mary tech post'],exp_content: Literal['This is my post.'],exp_timestamp_expiry: str):
 
     users = [user]
 
@@ -131,29 +194,16 @@ def test_tech_post_expiry_timestamp(client:TestClient, user, post_to_send, exp_s
     (logins_users, access_tokens, payloads_users) = login_users(client,users)
 
     create_valid_post = client.post("/posts", headers={"Authorization": f"Bearer {access_tokens[user]}"} , json=Post_data.get(post_to_send))
-    print(create_valid_post.json())
-    assert create_valid_post.status_code == exp_status_code # Succesful Olga Tech Post create request.
+    
+    print(create_valid_post.json()) # For exploring output during Test debugging.
 
+    assert create_valid_post.status_code == exp_status_code # Succesful Olga Tech Post create request.
     assert set(create_valid_post.json()) == exp_post_attributes
 
     assert create_valid_post.json()["author_id"] == exp_author_id
     assert create_valid_post.json()["title"] == exp_title
     assert create_valid_post.json()["content"] == exp_content
     assert create_valid_post.json()["expiry_timestamp"] == exp_timestamp_expiry
-
-# PostCreate_Response(
-#     *,
-#     post_id: int,
-#     author_id: int,
-#     title: str,
-#     content: str,
-#     creation_timestamp: datetime,
-#     expiry_timestamp: datetime,
-#     status: Valid_Status,
-#     like_count: int,
-#     dislike_count: int
-# )
-
 
 # create_past_expiry_post = client.post("/posts",  headers={"Authorization": f"Bearer {access_token}"}, json=Post_data.get("Olga past expiry attempt"))
 # assert create_past_expiry_post.status_code == 422 # Olga attempted to create post past its expiry detail in request.
@@ -171,12 +221,229 @@ def test_tech_post_expiry_timestamp(client:TestClient, user, post_to_send, exp_s
 #     assert mary_valid_tech_post.status_code == 201
 
 
+# Test TC07 - Tech browsing returns three posts with no initial reactions or comments
+
+def test_TC07_Olga_Tech_browsing_return_3_posts_no_reactions_no_comments(client: TestClient):
+
+    # 3 users register, login, and post:
+
+    users = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post"}
+    
+    (users_reg_status_codes, users_reg_reposnse_bodies) = register_users(client,users)
+    (logins_users, access_tokens, payloads_users) = login_users(client,users)
+    user_posted = user_post(client, access_tokens, posts_to_send)
+
+    # Olga browses to check the posts:
+
+    Olga_browse_posts = client.get("/posts?topic=Tech" , headers={"Authorization": f"Bearer {access_tokens["Olga"]}"})
+
+    assert Olga_browse_posts.status_code == 200 # successful request check
+    assert len(Olga_browse_posts.json()) == 3 # Olga gets readresponse of 3 posts.
+
+    for post in Olga_browse_posts.json():
+        assert post["comments"] == []
+        assert post["like_count"] == 0
+        assert post["dislike_count"] == 0
+
+# Test TC08	Nick and Olga like Mary’s post
+
+def test_TC08_Nick_n_Olga_like_Mary_post(client: TestClient):
+
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+
+    posts_to_send = {"Mary":"Mary valid tech post"} # Only Mary posts
+    
+    (users_reg_status_codes, users_reg_reposnse_bodies) = register_users(client,users_register_login) # registration
+    (logins_users, access_tokens, payloads_users) = login_users(client,users_register_login) #logins
+
+    users_posted = user_post(client, access_tokens, posts_to_send) # posts - Mary posts
+
+    Mary_post_id = users_posted["Mary"].json()["post_id"]
+
+    Nick_reactions = {"Mary": {"value":"like", "like_count":1, "dislike_count":0}}
+
+    Olga_reactions = {"Mary": {"value":"like", "like_count":2, "dislike_count":0}}
+
+    users_react = {"Nick":Nick_reactions, "Olga":Olga_reactions}  
+
+    # Reaction:
+
+    # def user_react(client, post_id, users)
+
+    # user_react(client, Mary_post_id, users_react, )
+
+    # for i, usr in enumerate(users_react, start=1):
+    #     users_reactions = client.put(f"/posts/{Mary_post_id}/reaction", headers={"Authorization": f"Bearer {access_tokens[usr]}"}, json={"value":"like"})
+    #     assert users_reactions.status_code == 200
+    #     assert users_reactions.json()["like_count"]==i # check the like counts are 1 and 2 for the 2 events of reactions
+
+    user_react(client, access_tokens, users_posted, users_react) # post reactions and validate    
+
+
+# TC09	Nestor likes Nick’s post and dislikes Mary’s post
+
+def test_TC09_Nestor_like_Nick_dislike_Mary(client:TestClient):
+
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+
+    (users_reg_status_codes, users_reg_reposnse_bodies) = register_users(client,users_register_login) # registration
+    (logins_users, access_tokens, payloads_users) = login_users(client,users_register_login) #logins
+
+    posts_to_send = {"Mary":"Mary valid tech post", "Nick": "Nick valid tech post"} # Nick and Mary posts
+    users_posted = user_post(client, access_tokens, posts_to_send) # posts - Nick, Mary posts
+
+
+    Nestor_reactions = {"Nick": {"value":"like", "like_count":1, "dislike_count":0}, "Mary": {"value":"dislike", "like_count":0, "dislike_count":1}}
+    users_react = {"Nestor":Nestor_reactions}
+    user_react(client, access_tokens, users_posted, users_react) # post reactions and validate
+   
+# TC10	Counts show Mary with two likes and one dislike, and Nick with one like
+
+def test_TC10_Counts_Mary_and_Nick_reaction_counts(client:TestClient):
+
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post"}
+
+    Nick_reactions = {"Mary": {"value":"like", "like_count":1, "dislike_count":0}}
+    Olga_reactions = {"Mary": {"value":"like", "like_count":2, "dislike_count":0}}
+    Nestor_reactions = {"Nick": {"value":"like", "like_count":1, "dislike_count":0}, "Mary": {"value":"dislike", "like_count":2, "dislike_count":1}}
+    users_react = {"Nick":Nick_reactions, "Olga":Olga_reactions, "Nestor":Nestor_reactions}  
+
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_react)
+
+    # Mary post
+
+    Mary_post_id = users_posted["Mary"].json()["post_id"]
+    Nick_post_id = users_posted["Nick"].json()["post_id"]
+
+    # Olga checks Mary post, and sees the reaction_counts:
+
+    user_browsing = "Olga"
+
+    user_read_post = client.get(f"/posts/{Mary_post_id}", headers={"Authorization": f"Bearer {access_tokens[user_browsing]}"})
+    
+    assert user_read_post.status_code == 200
+    assert user_read_post.json()["post_id"] == Mary_post_id
+    assert user_read_post.json()["like_count"] == 2
+    assert user_read_post.json()["dislike_count"] == 1
+
+    user_read_post = client.get(f"/posts/{Nick_post_id}", headers={"Authorization": f"Bearer {access_tokens[user_browsing]}"})
+
+    assert user_read_post.status_code == 200
+    assert user_read_post.json()["post_id"] == Nick_post_id
+    assert user_read_post.json()["like_count"] == 1
+    assert user_read_post.json()["dislike_count"] == 0
+
+# TC11	Mary’s attempt to like her own post is rejected
+
+def test_TC11_Mary_self_reaction_on_own_post_rejected(client:TestClient):
+
+#############
+
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post"}
+
+    Nick_reactions = {"Mary": {"value":"like", "like_count":1, "dislike_count":0}}
+    Olga_reactions = {"Mary": {"value":"like", "like_count":2, "dislike_count":0}}
+    Nestor_reactions = {"Nick": {"value":"like", "like_count":1, "dislike_count":0}, "Mary": {"value":"dislike", "like_count":2, "dislike_count":1}}
+    users_react = {"Nick":Nick_reactions, "Olga":Olga_reactions, "Nestor":Nestor_reactions}  
+
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_react)
+
+##################
+
+    # Mary post:
+    Mary_post_id = users_posted["Mary"].json()["post_id"]
+
+    # Mary attempt to self reaction:
+
+    user_browsing = "Mary"
+
+    user_read_post = client.put(f"/posts/{Mary_post_id}/reaction", headers={"Authorization": f"Bearer {access_tokens[user_browsing]}"}, json={"value":"like"})
+    
+    assert user_read_post.status_code == 403
+    assert user_read_post.json()["detail"] == "User cannot react on own post."
+
+# TC12	Nick and Olga each add at least two comments to Mary’s post
+
+def test_TC12_Nick_and_Olga_comment_on_Mary(client:TestClient):
+#############
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post"}
+
+    Nick_reactions = {"Mary": {"value":"like", "like_count":1, "dislike_count":0}}
+    Olga_reactions = {"Mary": {"value":"like", "like_count":2, "dislike_count":0}}
+    Nestor_reactions = {"Nick": {"value":"like", "like_count":1, "dislike_count":0}, "Mary": {"value":"dislike", "like_count":2, "dislike_count":1}}
+    
+    
+    users_react = {"Nick":Nick_reactions, "Olga":Olga_reactions, "Nestor":Nestor_reactions}  
+
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_react)
+
+##################
+    users_comment = {"Nick":{"Mary":["Hey Mary nice its Nick!1", "Hey Mary nice its Nick!2"]},"Olga":{"Mary":["Hey Mary nice its Olga!1", "Hey Mary nice its Olga!2"]}}
+
+    user_comment(client, access_tokens, users_posted, users_comment)
+
+
+# TC13	Browsing returns the correct reaction counts and comments
+
+def test_TC13_Browsing_returns_reaction_counts_and_comments(client:TestClient):
+
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post"}
+
+    Nick_reactions = {"Mary": {"value":"like", "like_count":1, "dislike_count":0}}
+    Olga_reactions = {"Mary": {"value":"like", "like_count":2, "dislike_count":0}}
+    Nestor_reactions = {"Nick": {"value":"like", "like_count":1, "dislike_count":0}, "Mary": {"value":"dislike", "like_count":2, "dislike_count":1}}
+    
+    users_react = {"Nick":Nick_reactions, "Olga":Olga_reactions, "Nestor":Nestor_reactions}  
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_react)
+
+##################
+    users_comment = {"Nick":{"Mary":["Hey Mary nice its Nick!1", "Hey Mary nice its Nick!2"]},"Olga":{"Mary":["Hey Mary nice its Olga!1", "Hey Mary nice its Olga!2"]}}
+    user_comment(client, access_tokens, users_posted, users_comment)
+##################
+    # Mary post:
+    Mary_post_id = users_posted["Mary"].json()["post_id"]
+
+    # Nestor browses:
+    user_browsing = "Nestor"
+
+    comments_response = client.get("/posts?topic=Tech", headers={"Authorization": f"Bearer {access_tokens[user_browsing]}"})
+
+    assert comments_response.status_code == 200
+
+    posts_commented = comments_response.json()
+
+    posts_by_post_id = {post["post_id"] : post for post in posts_commented} # Dict Comprehension, AI assistance is used.
+
+    mary_post = posts_by_post_id[Mary_post_id]
+
+    assert mary_post["like_count"] == 2
+    assert mary_post["dislike_count"] == 1
+    assert len(mary_post["comments"]) == 4 # To validate comment count for Mary post
+
+    # To validate comments are same 
+    user_comments_set = set(users_comment["Nick"]["Mary"]) | set(users_comment["Olga"]["Mary"])
+
+    mary_post_comments_set = {comment["content"] for comment in mary_post["comments"]}
+
+    assert mary_post_comments_set == user_comments_set # Check that comments are same.
 
 
 
+# TC14	Nestor creates a Health post
 
+# TC15	Health browsing returns the appropriate Health post
 
+# TC16	Mary comments on Nestor’s live Health post
 
+# TC17	Mary’s attempted reaction after its expiry is rejected
 
 
 
