@@ -28,7 +28,7 @@ def db_query_post(db, post_id, current_time):
     db.commit()
     return post
 
-def db_query_posts_with_topics(db, topic, current_time, status, post_id):
+def db_query_posts_with_topics(db, topic, current_time, status, post_id=None):
 
     ## For URL Status Filters:
      # to be used on the url status filters to show post per status, but all with no status
