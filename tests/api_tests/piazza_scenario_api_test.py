@@ -9,6 +9,13 @@ from datetime import datetime, timezone, timedelta
 import pytest
 from test_time import test_clock_initialisation
 
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from database import get_db
+from application import create_app
+from datetime import datetime, timezone
+from business_rules import get_current_time
+
 #Scenario API tests
 
 # Users:
@@ -29,7 +36,8 @@ Post_data = {"Olga valid tech post":{"author": "Olga", "title": "Olga tech post"
             "Olga past expiry attempt":{"author": "Olga", "title": "Olga tech post other", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{olga_past_expiry_timestamp}"},\
             "Nick valid tech post":{"author": "Nick", "title": "Nick tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{nick_expiry_timestamp}"},\
             "Mary valid tech post":{"author": "Mary", "title": "Mary tech post", "body": "This is my post." , "topics":["Tech"], "expires_at": f"{mary_expiry_timestamp}"},
-            "Nestor valid health post":{"author": "Nestor", "title": "Nestor health post", "body": "This is my health post." , "topics":["Health"], "expires_at": f"{nestor_health_post_expiry}"} }
+            "Nestor valid health post":{"author": "Nestor", "title": "Nestor health post", "body": "This is my health post." , "topics":["Health"], "expires_at": f"{nestor_health_post_expiry}"},
+            "Olga 2 topic post":{"author": "Olga", "title": "Olga 2 topic post", "body": "This is my 2 topic post." , "topics":["Tech", "Health"], "expires_at": f"{olga_expiry_timestamp}"} }
 
 
 
@@ -600,3 +608,263 @@ def test_TC20_Mary_most_active_Tech_post(client:TestClient, clock):
     assert get_most_active_tech_post.json()[0]["content"] == "This is my post."
     assert get_most_active_tech_post.json()[0]["like_count"] == 2
     assert get_most_active_tech_post.json()[0]["dislike_count"] == 1 
+
+# Double Registration test:
+def test_TC21_Double_Register(client:TestClient):
+
+    users = ["Olga"]
+
+    (users_reg_status_codes, users_reg_response_bodies) = register_users(client,users)
+
+    assert users_reg_status_codes["Olga"] == 201 # first register passed       
+
+    double_register_attempt = client.post("/auth/register", json=users_dictionary["Olga"])
+
+    assert double_register_attempt.status_code == 409 # Double registration raises error and gets 409 status code
+
+    assert double_register_attempt.json()["detail"] == "Email already registered"
+
+#Incorrect Login:
+def test_TC22_Incorrect_Login(client:TestClient):
+
+    users = ["Olga"]
+    (users_reg_status_codes, users_reg_response_bodies) = register_users(client,users)
+    assert users_reg_status_codes["Olga"] == 201 # register passed       
+
+    email=users_dictionary["Olga"]["email"]
+    incorrect_password="123456789101"
+
+    incorrect_email="hello@example.com"
+    password=users_dictionary["Olga"]["password"]
+
+    incorrect_password_login = client.post("/auth/login", json={"email":email, "password":incorrect_password})
+
+    assert incorrect_password_login.status_code == 401
+    assert incorrect_password_login.json()["detail"] == "Invalid email or password"
+
+    incorrect_login_details = client.post("/auth/login", json={"email":incorrect_email, "password":password})
+
+    assert incorrect_login_details.status_code == 401
+    assert incorrect_login_details.json()["detail"] == "Invalid email or password"
+
+
+
+#Invalid Tokens:
+def test_TC23_Invalid_Tokens(client:TestClient):
+        
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post", "Nestor":"Nestor valid health post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+
+    # Case one : invalid token string
+    invalid_token = "1234" # Incorrect token
+
+    send_invalid_token = client.get("/posts", headers={"Authorization": f"Bearer {invalid_token}"})
+
+    assert send_invalid_token.status_code == 401
+    assert send_invalid_token.json()["detail"] == "Invalid token"
+
+    # case two: invalid token through encoding correct user details with invalid secret key signature
+    to_encode_valid = {"sub":users_dictionary["Olga"]["email"] , "exp":datetime.now(timezone.utc) + timedelta(minutes=10) }
+    SECRET_KEY_invalid = "test-only-secret-invalid-secret"
+
+    invalid_signature_token = jwt.encode( to_encode_valid, SECRET_KEY_invalid, algorithm=ALGORITHM )
+
+    send_invalid_signature_token = client.get("/posts", headers={"Authorization": f"Bearer {invalid_signature_token}"})
+    
+    assert send_invalid_signature_token.status_code == 401
+    assert send_invalid_signature_token.json()["detail"] == "Invalid token"
+   
+
+# Invalid input
+def test_TC24_invalid_input_post(client:TestClient):
+        
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post", "Nestor":"Nestor valid health post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+    
+    invalid_post_topic = {"title":"Post title" , "body":"This is post.", "topics":["Environment"], "expires_at":f"{datetime.now(timezone.utc) + timedelta(minutes=10)}" }
+
+    posted_invalid_topic = client.post("/posts", headers={"Authorization": f"Bearer {access_tokens["Olga"]}"}, json=invalid_post_topic)
+
+    assert posted_invalid_topic.status_code == 422
+
+    print(posted_invalid_topic.json())
+
+# expired token
+
+def test_TC25_Expired_Token(client:TestClient):
+####### setup ########    
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post", "Nestor":"Nestor valid health post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+######################
+    
+    to_encode_expired_token = {"sub":users_dictionary["Olga"]["email"] , "exp":datetime.now(timezone.utc) - timedelta(minutes=10) }
+
+    encoded_expired_token = jwt.encode( to_encode_expired_token, SECRET_KEY, algorithm=ALGORITHM )
+
+    send_encoded_expired_token = client.get("/posts", headers={"Authorization": f"Bearer {encoded_expired_token}"})
+    
+    assert send_encoded_expired_token.status_code == 401
+    assert send_encoded_expired_token.json()["detail"] == "Invalid token"  
+
+# Reactions 2 times or changed reaction on same post:
+
+def test_TC26_Reactions_2_times_or_changed_reaction(client:TestClient):
+
+####### setup ########    
+    users_register_login = ["Olga", "Nick", "Mary", "Nestor"]
+    posts_to_send = {"Olga":"Olga valid tech post", "Nick":"Nick valid tech post", "Mary":"Mary valid tech post", "Nestor":"Nestor valid health post"}
+    Nick_reactions_1st_like_to_Mary = {"Mary": {"value":"like", "like_count":1, "dislike_count":0}}
+    users_reactions = {"Nick":Nick_reactions_1st_like_to_Mary} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+######################
+
+    Mary_post_id = users_posted["Mary"].json()["post_id"]
+
+    # 2nd reaction - Nick attempts 2nd like to Mary post:
+
+    Nick_second_like_attempt_Mary_post = client.put(f"/posts/{Mary_post_id}/reaction", headers={"Authorization": f"Bearer {access_tokens["Nick"]}"}, json={"value":"like"})
+
+    assert Nick_second_like_attempt_Mary_post.status_code == 200 # It gets created but deletes old like and adds the new and like is 1.
+    assert Nick_second_like_attempt_Mary_post.json()["like_count"] == 1 # With second like, like count remains 1.
+    assert Nick_second_like_attempt_Mary_post.json()["dislike_count"] == 0 # With second like, dislike count remains 0.
+
+    # Change in reaction - Nick opts dislike after a prior like on Mary post:
+
+    Nick_changed_reaction_on_Mary_post = client.put(f"/posts/{Mary_post_id}/reaction", headers={"Authorization": f"Bearer {access_tokens["Nick"]}"}, json={"value":"dislike"})
+ 
+    assert Nick_changed_reaction_on_Mary_post.status_code == 200 # Dislike gets created but deletes old like and adds new dislike.
+    assert Nick_changed_reaction_on_Mary_post.json()["like_count"] == 0 # With dislike, like is deleted.
+    assert Nick_changed_reaction_on_Mary_post.json()["dislike_count"] == 1 # With dislike, dislike is added.
+   
+
+# Add 2 topics post:
+
+def test_add_2_topics_post(client:TestClient):
+
+####### setup ########    
+    users_register_login = ["Olga"]
+    posts_to_send = {"Olga":"Olga valid tech post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+######################
+
+    added_2_topic_post = client.post("/posts", headers={"Authorization": f"Bearer {access_tokens["Olga"]}"}, json = Post_data["Olga 2 topic post"])
+
+    assert added_2_topic_post.status_code == 201
+    assert added_2_topic_post.json()["author_id"] == 1
+    assert added_2_topic_post.json()["title"] == "Olga 2 topic post"
+
+    topics_are_2_post_id = added_2_topic_post.json()["post_id"] # It is the second post added.
+
+    read_2_topic_post = client.get(f"/posts/{topics_are_2_post_id}", headers={"Authorization": f"Bearer {access_tokens["Olga"]}"})
+
+    assert read_2_topic_post.status_code == 200
+    assert len(read_2_topic_post.json()["topics"]) == 2
+    assert set(read_2_topic_post.json()["topics"]) == {"Tech","Health"}
+
+    Health_browse_topic_on_2_topic_post = client.get(f"/posts?topic=Health", headers={"Authorization": f"Bearer {access_tokens["Olga"]}"})
+
+    assert Health_browse_topic_on_2_topic_post.status_code == 200
+    assert len(Health_browse_topic_on_2_topic_post.json()) == 1 #one post, the 1 topic Tech post is not there.
+
+    assert len(Health_browse_topic_on_2_topic_post.json()[0]["topics"]) == 2
+    assert Health_browse_topic_on_2_topic_post.json()[0]["post_id"] == added_2_topic_post.json()["post_id"] # The post is the 2 topic post added.
+    assert set(Health_browse_topic_on_2_topic_post.json()[0]["topics"]) == {"Tech","Health"}
+
+
+# Missing resources - refer to missing post:
+
+def test_missing_resources_refer_to_missing_post(client:TestClient):
+
+
+####### setup ########    
+    users_register_login = ["Olga"]
+    posts_to_send = {"Olga":"Olga valid tech post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+######################
+
+# We have added one post and will make read request for non existing post_id.
+
+    non_existing_post_id = 10
+
+    read_non_existing_post = client.get(f"/posts/{non_existing_post_id}", headers={"Authorization": f"Bearer {access_tokens["Olga"]}"})
+
+    assert read_non_existing_post.status_code == 404
+    assert read_non_existing_post.json()["detail"] == "Post not found."
+
+    add_comment_non_existing_post = client.post(f"/posts/{non_existing_post_id}/comments", headers={"Authorization": f"Bearer {access_tokens["Olga"]}"},json={"body":"Comment attempt on non-existing post."} )
+
+    assert add_comment_non_existing_post.status_code == 404
+    assert add_comment_non_existing_post.json()["detail"] == "Post not found."
+
+    add_reaction_non_existing_post = client.put(f"/posts/{non_existing_post_id}/reaction", headers={"Authorization": f"Bearer {access_tokens["Olga"]}"},json={"value":"like"} )
+
+    assert add_reaction_non_existing_post.status_code == 404
+    assert add_reaction_non_existing_post.json()["detail"] == "Post not found."
+
+
+
+# Test Persistence:
+
+# Create one test database through client. Then create a new test app via conftest steps run manually with 
+# an engine binding to same test database and a session which opens connection to same database.
+# The second app simulates a new run of an app. When it can retrieve the database data.
+# And the check is against the same temporary file.
+
+def test_persistence_2nd_app_on_same_temporary_database_file(client:TestClient, tmp_path, clock):
+
+
+####### setup - Add data in database ########    
+    users_register_login = ["Olga"]
+    posts_to_send = {"Olga":"Olga valid tech post"}
+    users_reactions = {} 
+    access_tokens, users_posted = setup_tests_register_login_post_react(client, users_register_login, posts_to_send, users_reactions)
+######################  
+
+# Now creating a new test app, which will have an engine binding to same temp database file, and open session to it.
+
+    test_engine = create_engine(
+        f"sqlite:///{tmp_path / 'piazza-test.db'}",
+        connect_args={"check_same_thread": False},
+    )
+
+    test_sessions = sessionmaker(bind=test_engine)
+
+    def get_test_db():
+        with test_sessions() as session:
+            yield session
+
+    def get_test_current_time(): # gives the time that the clock has at any given moment in a test. According to either the initialisation of a test start, or a 
+        return clock["now"]
+
+    piazza_test_2nd = create_app(test_engine)
+    piazza_test_2nd.dependency_overrides[get_db] = get_test_db # override
+    piazza_test_2nd.dependency_overrides[get_current_time] = get_test_current_time # override
+
+    try:
+        with TestClient(piazza_test_2nd) as test_client_2nd:
+
+## Here doing the checks with the 2nd test_client. Olga logs in and makes no new post.
+## The old post should still exist:
+## Olga post_id would be 1 since there is only 1 post.
+            Olga_post_id = users_posted["Olga"].json()["post_id"]
+            user_data = users_dictionary["Olga"]
+            login = test_client_2nd.post("/auth/login", json=user_data)
+            assert login.status_code == 200
+            access_token_Olga = login.json()["access_token"]
+
+            Olga_rechecks_posts_in_new_app = test_client_2nd.get(f"/posts/{Olga_post_id}", headers={"Authorization": f"Bearer {access_token_Olga}"})
+            assert Olga_rechecks_posts_in_new_app.status_code == 200
+            assert Olga_rechecks_posts_in_new_app.json()["title"] == "Olga tech post"
+            assert Olga_rechecks_posts_in_new_app.json()["content"] == "This is my post."
+
+    finally:
+        piazza_test_2nd.dependency_overrides.clear() # reverse override
+        test_engine.dispose()
