@@ -157,3 +157,80 @@ c2e3f39, 8c1f5b3, 3110bd8
 
 **Sources and assistance:**
 The labs were used for the Depends functionality of get_current_user. Google was used to check the dependency options. Claude was used for debugging db_query_post and for general validation.
+
+
+## 19 December 2026 — 
+
+
+
+1) problem faced:In order to test the app, the code would need to have 2 separate ways to call the app, otherwise testing with fake data and actual running would be indistinguisable although we want persistent databases and potentially other test setup parameters.
+Solution: Moved main.py code into a separate file called application.py which includes the app and is called through different starting points. Main.py calls the app for real client use in production. And testing setup file conftest.py will call it during testing. There included test client which will call the app during testing, with some "fake" test-data parameters.
+2) problem faced: The database would still be same even if called from 2 different routes, the main route and the conftest route, therefore how does the database get tested without it storing test_data.
+Solution: Set up a test connection engine to a test sqllite file path, and a test session used by a function get_test_db. Then override the real database connection function get_db through fastapi override functionality. get_db was placed in depends() before that, so that fastapi can override through dependency override. And whole code within a pytest fixture. problem2b: similar to database was the jwt fake secret. solution 2b: for jwt fake secret we just setup a fake secret in pytest testclient fixture.
+3) problem faced: datetimes should be aware of timezone so that they are comparable when clients send from different timezones. But server database does not have timezones so responses should be without timezone format.
+solution: validate through pydantic schemas the input as awaredatetime, have models of database schemas in datetime naive, and have api responses as datetime naive. solution to 
+
+Support - Usage: labs as significant reference, google search and claude for search, support, and debugging.
+
+
+## 20 December 2026 - 
+
+1) 
+   situation: had to test the most active post scenarios
+   problem: how to test all criteria scenarios of ranking, for 3 criteria and their different cases as well as empty list response. Explicit writing multiple times, which would increase useless code, make readability difficult and increase risk for errors.
+   solution: expanded parametrize capability with scenarios and test parameters, and placed all scenarios in different data structure variables which would be called in parametrize run.
+
+2) problem: how to simulate missing token
+   Solution: headers={}   
+
+## 21
+
+1) problem: 
+To validate TC04 expiry timestamps we did not have same format. One was naive string format and the other was aware datetime timestamp. 
+solution:
+We changed the timestamp into naive through replacing tzinfo(timezone info) to none and then we turned it into string through isoformat method because f string method was not creating exactly the same format ( had a T in it).
+
+1) problem:
+For Tests 4,5,6 - we had the same lenthly test of six asserts repeated three times and this would be increasing and compounding in next tests.
+Solution:
+1) We created py.test with parametrized fixture on the users themselves with uers as keys and multiple parameters for the different users and then the user parameters map to scenarios and assertions.
+2) Adapted the test functions to receive lists or dictionaries and loop through users when they register-them all, or login them all etc.
+
+
+# 22 Dec
+
+problem: **
+1a) Get posts were not returning the topics of the posts, and the way they were setup were not returning multiple topics per post. Similar for comments.
+1b) Pydantic also did not match for those responses. Post create did not have the topics in response but get post response did. Previously post create response schema was used for both.
+solution:
+1a) We addedtopics when getting posts by querring topic table and adding ORM SQLalchemy attribute which is a list of topics. Then adapted get requests for both posts and post/post_id. We did similar for comments.
+1b) Since the get post response now requires different schema to post post response we added a new pydantic schema for post reading, which includes topics, with topic as a list of valid_topics type. We did similar for comments pydantic schema which expects lists of comment_response schema.
+
+2) 
+   problem
+   Issue with joining topics to posts tables when there are many topics per post and topic is not filtered when browsing by client. Previously the assumption was that a topic would be selected, and there was a workaround for most active post logic but with the new changes of get post responses this would be aggravated.
+solution:
+After research and search found new sqlalchemy syntax which resolves this more easily. We used sql alchemy db.scalar and db.execute statemetns which run on filtered sql statements. Thus we dont do as many joins of tables with duplicates.
+
+3) problem:
+   When filtering by topic we get a post but the same filter would remove or filter out other topics for the same post.
+   Solution:
+   We identify post ids for a topic first. Then we use those post_ids on the data and we get posts we their full list of topics returned.
+
+
+# 23 Dec
+
+1) problem:
+   Need to re-setup all prior steps in each test. Goal was to have tests that are seperate so that when they fail each test is part of only a single point of the test matrix and table. But all prior steps need to be re-setup each time.
+
+   solution: created test-helper functions and test-helper variables.
+Created register_users, login_users, user_post, user_react, user_comment etc test-helper functions. And their user-specific data in filterable and iterable data structures, and then could setup in each test.
+
+2) problem:
+2a) Require to compare and validate the API response of tech browsing posts. However they come as a list of posts without an post id, and then it is not always consistent on their sequence. 
+2b) Require to compare and validate comments of the post in API response. However the sequence of the comments is not known.
+solution: 
+2a) In order to create comparison of posts, in post_id:post format for identifying, where the posts can be filtered and compared, I create a dictionary comprehension of post_id:post key value pairs. Comprehensions help to create a key value pair of a part vs whole of an item key value pair and then place it in a dictionary all in a single line.
+2b) In order to create comparison of comments, without caring for the sequence within the comment lists within the posts, I create set comprehensions, since comprehensions take the comments out of posts and then resulting sets are equivalent not matter the sequence.
+
+# 24 Dec
