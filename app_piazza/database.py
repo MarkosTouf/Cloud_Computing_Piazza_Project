@@ -1,10 +1,13 @@
+import os # adding to import database_url for docker
+
 from pathlib import Path
 
 from sqlalchemy import create_engine
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 DATABASE_PATH = Path(__file__).resolve().parent / "piazza.db"
-DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
+# DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
+DATABASE_URL = os.environ.get("DATABASE_URL", f"sqlite:///{DATABASE_PATH}") # for Docker
 
 engine = create_engine(
     DATABASE_URL,
